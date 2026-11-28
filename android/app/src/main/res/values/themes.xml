@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.IPTV" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand</item>
+    </style>
+
+    <style name="Theme.IPTV.Player" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#8AB0FF</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

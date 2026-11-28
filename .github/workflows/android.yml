@@ -1,0 +1,52 @@
+name: Build Android app
+
+on:
+  push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build the APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk IPTV-Player.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IPTV-Player-apk
+          path: IPTV-Player.apk
+
+      - name: Publish to the Releases page (easy phone download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete iptv-player-latest --cleanup-tag --yes || true
+          gh release create iptv-player-latest IPTV-Player.apk \
+            --target "${{ github.sha }}" \
+            --title "IPTV Player for Android" \
+            --notes "Download **IPTV-Player.apk** below on your Android phone, open it, and allow installing from this source when asked. Built from commit ${{ github.sha }}."

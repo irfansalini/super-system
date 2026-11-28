@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2f6fed">
 <title>IPTV Player</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js"></script>
 <style>
@@ -245,7 +248,9 @@
     video.removeAttribute('src'); video.load();
 
     const isHls = /\.m3u8(\?|$)/i.test(c.url) || !/\.(mp4|webm|mkv|mp3|aac|ogg)(\?|$)/i.test(c.url);
-    if (isHls && window.Hls && Hls.isSupported()) {
+    // iPhone/Safari and Android browsers can play HLS themselves, without the CORS limits of hls.js
+    const nativeHls = isHls && video.canPlayType('application/vnd.apple.mpegurl');
+    if (isHls && !nativeHls && window.Hls && Hls.isSupported()) {
       hls = new Hls({ enableWorker: true, lowLatencyMode: true });
       hls.on(Hls.Events.ERROR, (_, d) => {
         if (!d.fatal) return;
