@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPTV Player</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.15/hls.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1b1d21; --muted: #6b7079;
+    --border: #e1e3e8; --accent: #2f6fed; --accent-text: #ffffff; --hover: #eef2fb;
+    --danger: #c43c3c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111317; --panel: #1a1d23; --text: #e8eaee; --muted: #9096a1;
+      --border: #2a2e36; --accent: #5b8cff; --accent-text: #0b0d11; --hover: #232833; --danger: #ff7070; }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: 340px 1fr; height: 100vh; }
+  aside { background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; }
+  header { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+  h1 { font-size: 17px; margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  input[type=text], input[type=url], select, textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg); min-width: 0; }
+  button { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--panel); cursor: pointer; white-space: nowrap; }
+  button:hover { background: var(--hover); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  .tabs button { flex: 1; padding: 6px; font-size: 13px; }
+  .tabs button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .pane { display: none; } .pane.on { display: block; }
+  textarea { height: 90px; resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; }
+  .status { font-size: 12px; color: var(--muted); min-height: 16px; }
+  .status.err { color: var(--danger); }
+  .filters { padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  ul { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; min-height: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 7px 16px; cursor: pointer; }
+  li:hover { background: var(--hover); }
+  li.on { background: var(--hover); box-shadow: inset 3px 0 var(--accent); }
+  li img, li .ph { width: 36px; height: 36px; object-fit: contain; border-radius: 6px;
+    background: var(--bg); flex: none; }
+  li .ph { display: grid; place-items: center; font-weight: 600; color: var(--muted); }
+  li .meta { flex: 1; min-width: 0; }
+  li .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li .grp { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li .fav { border: 0; background: none; padding: 4px; font-size: 16px; color: var(--muted); }
+  li .fav.on { color: #e0a800; }
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .stage { background: #000; flex: 1; display: grid; place-items: center; min-height: 0; position: relative; }
+  video { width: 100%; height: 100%; max-height: 100%; background: #000; }
+  .overlay { position: absolute; color: #ccc; text-align: center; padding: 20px; pointer-events: none; }
+  .bar { background: var(--panel); border-top: 1px solid var(--border); padding: 10px 16px;
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .bar .now { flex: 1; min-width: 0; }
+  .bar .now b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .now small { color: var(--muted); word-break: break-all; }
+  .empty { padding: 24px 16px; color: var(--muted); }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: 100vh; }
+    main { order: -1; }
+    .stage { aspect-ratio: 16/9; flex: none; }
+    aside { border-right: 0; max-height: none; }
+    ul { max-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1>📺 IPTV Player</h1>
+      <div class="tabs">
+        <button data-tab="file" class="on">File</button>
+        <button data-tab="url">URL</button>
+        <button data-tab="paste">Paste</button>
+      </div>
+      <div class="pane on" id="pane-file">
+        <div class="row"><input type="file" id="fileInput" accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl"></div>
+      </div>
+      <div class="pane" id="pane-url">
+        <div class="row">
+          <input type="url" id="urlInput" placeholder="https://example.com/playlist.m3u">
+          <button class="primary" id="urlLoad">Load</button>
+        </div>
+      </div>
+      <div class="pane" id="pane-paste">
+        <textarea id="pasteInput" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;News&quot;,My Channel&#10;https://.../stream.m3u8&#10;&#10;…or just paste one stream link"></textarea>
+        <div class="row" style="margin-top:6px"><button class="primary" id="pasteLoad">Load</button></div>
+      </div>
+      <div class="status" id="status"></div>
+    </header>
+    <div class="filters">
+      <div class="row"><input type="text" id="search" placeholder="Search channels…"></div>
+      <div class="row" style="margin:0">
+        <select id="group"></select>
+      </div>
+    </div>
+    <ul id="list"><li class="empty" style="cursor:default">Load an M3U playlist to see channels.</li></ul>
+  </aside>
+  <main>
+    <div class="stage">
+      <video id="video" controls playsinline></video>
+      <div class="overlay" id="overlay">Pick a channel on the left</div>
+    </div>
+    <div class="bar">
+      <div class="now"><b id="nowName">Nothing playing</b><small id="nowUrl"></small></div>
+      <button id="prevBtn" title="Previous channel">◀ Prev</button>
+      <button id="nextBtn" title="Next channel">Next ▶</button>
+      <button id="copyBtn" title="Copy stream link (paste into VLC if it won't play here)">Copy link</button>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video');
+  let channels = [], visible = [], current = -1, hls = null;
+  let favs = new Set(load('iptv.favs', []));
+
+  function load(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  function status(msg, err) { const s = $('status'); s.textContent = msg; s.className = 'status' + (err ? ' err' : ''); }
+
+  // ---------- M3U parser ----------
+  // An M3U file is plain text. Each channel is:
+  //   #EXTINF:-1 tvg-logo="..." group-title="...",Channel Name
+  //   http://link-to-the-stream
+  function parseM3U(text) {
+    const lines = text.replace(/^﻿/, '').split(/\r?\n/).map(l => l.trim());
+    const out = []; let info = null;
+    for (const line of lines) {
+      if (!line) continue;
+      if (line.startsWith('#EXTINF')) {
+        const attrs = {};
+        line.replace(/([\w-]+)="([^"]*)"/g, (_, k, v) => { attrs[k.toLowerCase()] = v; });
+        const comma = line.lastIndexOf('",') >= 0 ? line.indexOf(',', line.lastIndexOf('"')) : line.indexOf(',');
+        const name = (comma >= 0 ? line.slice(comma + 1) : '').trim();
+        info = { name: name || attrs['tvg-name'] || 'Unnamed', logo: attrs['tvg-logo'] || '',
+                 group: attrs['group-title'] || 'Other' };
+      } else if (line.startsWith('#EXTGRP:') && info) {
+        info.group = line.slice(8).trim() || info.group;
+      } else if (line.startsWith('#')) {
+        continue; // other tags (#EXTM3U, #EXTVLCOPT…) are ignored
+      } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(line)) {
+        const c = info || { name: line.split('/').pop() || line, logo: '', group: 'Other' };
+        c.url = line; out.push(c); info = null;
+      }
+    }
+    return out;
+  }
+
+  function setPlaylist(text, source) {
+    const list = parseM3U(text);
+    if (!list.length) { status('No channels found. Is this really an M3U playlist?', true); return; }
+    channels = list.map((c, i) => ({ ...c, id: i }));
+    save('iptv.lastPlaylist', text.length < 4_000_000 ? text : '');
+    buildGroups(); render();
+    status(`Loaded ${channels.length} channels from ${source}.`);
+  }
+
+  // ---------- Loading ----------
+  $('fileInput').onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = new FileReader();
+    r.onload = () => setPlaylist(r.result, f.name);
+    r.readAsText(f);
+  };
+  $('urlLoad').onclick = async () => {
+    const url = $('urlInput').value.trim(); if (!url) return;
+    status('Downloading playlist…');
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      save('iptv.lastUrl', url);
+      // A link straight to a stream (not a playlist) — play it directly
+      if (/#EXT-X-(TARGETDURATION|STREAM-INF)/.test(text)) { setPlaylist(`#EXTINF:-1,${url}\n${url}`, 'link'); play(0); return; }
+      setPlaylist(text, 'URL');
+    } catch (err) {
+      status(`Couldn't download it (${err.message}). The server may block browsers (CORS). ` +
+             `Download the file and use the File tab instead.`, true);
+    }
+  };
+  $('pasteLoad').onclick = () => {
+    const t = $('pasteInput').value.trim(); if (!t) return;
+    setPlaylist(t.includes('#EXTINF') ? t : t.split(/\s+/).map(u => `#EXTINF:-1,${u}\n${u}`).join('\n'), 'pasted text');
+  };
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab));
+  });
+
+  // ---------- List ----------
+  function buildGroups() {
+    const groups = [...new Set(channels.map(c => c.group))].sort((a, b) => a.localeCompare(b));
+    $('group').innerHTML = `<option value="">All groups (${channels.length})</option><option value="__fav">★ Favourites</option>` +
+      groups.map(g => `<option>${esc(g)}</option>`).join('');
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  function render() {
+    const q = $('search').value.toLowerCase(), g = $('group').value;
+    visible = channels.filter(c =>
+      (!g || (g === '__fav' ? favs.has(c.url) : c.group === g)) &&
+      (!q || c.name.toLowerCase().includes(q)));
+    const ul = $('list');
+    if (!visible.length) { ul.innerHTML = `<li class="empty" style="cursor:default">No channels match.</li>`; return; }
+    ul.innerHTML = visible.slice(0, 3000).map(c => `
+      <li data-id="${c.id}" class="${c.id === current ? 'on' : ''}">
+        ${c.logo ? `<img loading="lazy" src="${esc(c.logo)}" alt="" onerror="this.outerHTML='<div class=ph>${esc(c.name[0] || '?')}</div>'">`
+                 : `<div class="ph">${esc(c.name[0] || '?')}</div>`}
+        <div class="meta"><div class="name">${esc(c.name)}</div><div class="grp">${esc(c.group)}</div></div>
+        <button class="fav ${favs.has(c.url) ? 'on' : ''}" title="Favourite">★</button>
+      </li>`).join('');
+  }
+  $('list').onclick = e => {
+    const li = e.target.closest('li[data-id]'); if (!li) return;
+    const id = +li.dataset.id;
+    if (e.target.classList.contains('fav')) {
+      const url = channels[id].url;
+      favs.has(url) ? favs.delete(url) : favs.add(url);
+      save('iptv.favs', [...favs]); render(); return;
+    }
+    play(id);
+  };
+  $('search').oninput = render;
+  $('group').onchange = render;
+
+  // ---------- Player ----------
+  function play(id) {
+    const c = channels[id]; if (!c) return;
+    current = id; render();
+    $('nowName').textContent = c.name; $('nowUrl').textContent = c.url;
+    $('overlay').textContent = 'Loading…'; $('overlay').style.display = '';
+    if (hls) { hls.destroy(); hls = null; }
+    video.removeAttribute('src'); video.load();
+
+    const isHls = /\.m3u8(\?|$)/i.test(c.url) || !/\.(mp4|webm|mkv|mp3|aac|ogg)(\?|$)/i.test(c.url);
+    if (isHls && window.Hls && Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+      hls.on(Hls.Events.ERROR, (_, d) => {
+        if (!d.fatal) return;
+        if (d.type === Hls.ErrorTypes.MEDIA_ERROR) { hls.recoverMediaError(); return; }
+        // Not HLS after all? try playing it as a plain video file
+        if (d.details === 'manifestParsingError') { hls.destroy(); hls = null; video.src = c.url; video.play().catch(() => {}); return; }
+        fail(d.details);
+      });
+      hls.loadSource(c.url); hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+    } else {
+      video.src = c.url; video.play().catch(() => {});
+    }
+  }
+  function fail(why) {
+    $('overlay').style.display = '';
+    const mixed = location.protocol === 'https:' && channels[current]?.url.startsWith('http:');
+    $('overlay').innerHTML = `Can't play this channel here (${esc(why)}).<br>` +
+      (mixed ? 'This is an http:// link on an https:// page — browsers block that.<br>' : 'The stream may be offline or block browsers.<br>') +
+      'Tip: press “Copy link” and paste it into VLC → Media → Open Network Stream.';
+  }
+  video.addEventListener('playing', () => { $('overlay').style.display = 'none'; });
+  video.addEventListener('error', () => { if (!hls) fail('format not supported or stream offline'); });
+
+  function step(d) {
+    if (!visible.length) return;
+    const i = visible.findIndex(c => c.id === current);
+    play(visible[(i + d + visible.length) % visible.length].id);
+  }
+  $('prevBtn').onclick = () => step(-1);
+  $('nextBtn').onclick = () => step(1);
+  $('copyBtn').onclick = () => {
+    const c = channels[current]; if (!c) return;
+    navigator.clipboard?.writeText(c.url).then(() => status('Stream link copied.'), () => prompt('Copy this link:', c.url));
+  };
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('input, textarea, select')) return;
+    if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); step(1); }
+    if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); step(-1); }
+    if (e.key === 'f') video.requestFullscreen?.();
+  });
+
+  // Restore last session
+  $('urlInput').value = load('iptv.lastUrl', '');
+  const last = load('iptv.lastPlaylist', '');
+  buildGroups();
+  if (last) setPlaylist(last, 'last session');
+})();
+</script>
+</body>
+</html>
